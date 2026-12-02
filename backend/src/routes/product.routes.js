@@ -313,6 +313,17 @@ router.post('/admin/cloudinary-signature', requireAuth, requireAdmin, (req, res)
   res.json(createUploadSignature(folder));
 });
 
+function duplicateProductMessage(err) {
+  const detail = String(err?.sqlMessage || err?.message || '').toLowerCase();
+  if (detail.includes('slug')) {
+    return 'A product with this URL slug already exists. Use a different slug.';
+  }
+  if (detail.includes('sku')) {
+    return 'This SKU is already used on another product. Regenerate variants from your product slug.';
+  }
+  return 'A product with this slug or SKU already exists.';
+}
+
 async function saveProduct(conn, productId, body, isUpdate = false) {
   const {
     name,
@@ -399,7 +410,7 @@ router.post('/admin', requireAuth, requireAdmin, async (req, res, next) => {
     let message = e.message;
     if (e.code === 'ER_DUP_ENTRY') {
       status = 409;
-      message = 'A product with this slug or SKU already exists.';
+      message = duplicateProductMessage(e);
     }
     res.status(status).json({ message });
   } finally {
@@ -420,7 +431,7 @@ router.put('/admin/:id', requireAuth, requireAdmin, async (req, res, next) => {
     let message = e.message;
     if (e.code === 'ER_DUP_ENTRY') {
       status = 409;
-      message = 'A product with this slug or SKU already exists.';
+      message = duplicateProductMessage(e);
     }
     res.status(status).json({ message });
   } finally {

@@ -58,6 +58,18 @@ function colorSkuCode(color) {
     .slice(0, 4);
 }
 
+function slugSkuBase(slug) {
+  const s = String(slug || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '')
+    .slice(0, 24);
+  return s || 'QEL';
+}
+
+function buildVariantSku(slug, size, color) {
+  return `${slugSkuBase(slug)}-${size}-${colorSkuCode(color)}`;
+}
+
 function toggleInList(list, value) {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 }
@@ -102,13 +114,23 @@ export default function AdminProductForm() {
   const [paletteColors, setPaletteColors] = useState([...COLOR_PRESETS]);
   const [newColorName, setNewColorName] = useState('');
   const [defaultStock, setDefaultStock] = useState(10);
-  const [variants, setVariants] = useState([
-    { sku: 'QEL-M-BLK', size: 'M', color: 'Black', stock: 10 },
-  ]);
+  const [variants, setVariants] = useState([{ size: 'M', color: 'Black', stock: 10 }]);
   const [variantsOpen, setVariantsOpen] = useState(true);
 
   const shopCategories = (categories?.items || []).filter((c) => c.slug === 'men' || c.slug === 'women');
   const listedShops = shopCategories.filter((c) => form.categoryIds.includes(String(c.id)));
+
+  useEffect(() => {
+    if (!isNew) return;
+    const slugForSku = (form.slug || slugify(form.name)).trim();
+    if (!slugForSku) return;
+    setVariants((prev) =>
+      prev.map((v) => ({
+        ...v,
+        sku: buildVariantSku(slugForSku, v.size, v.color),
+      }))
+    );
+  }, [isNew, form.slug, form.name]);
 
   const { data: existing } = useQuery({
     queryKey: ['admin-product', id],
@@ -180,13 +202,13 @@ export default function AdminProductForm() {
       setMsg('Select at least one size and one color for SKUs.');
       return;
     }
-    const base = form.slug?.toUpperCase().replace(/-/g, '') || 'QEL';
     const stock = Number(defaultStock) >= 0 ? Number(defaultStock) : 0;
+    const slugForSku = form.slug?.trim() || slugify(form.name);
     const list = [];
     for (const size of selectedSizes) {
       for (const color of selectedColors) {
         list.push({
-          sku: `${base}-${size}-${colorSkuCode(color)}`,
+          sku: buildVariantSku(slugForSku, size, color),
           size,
           color,
           stock,
@@ -231,8 +253,7 @@ export default function AdminProductForm() {
 
   function ensureVariants(list, slug) {
     if (list.length > 0) return list;
-    const base = (slug || 'qel').toUpperCase().replace(/-/g, '');
-    return [{ sku: `${base}-M-BLK`, size: 'M', color: 'Black', stock: 10 }];
+    return [{ size: 'M', color: 'Black', stock: 10 }];
   }
 
   async function save() {
@@ -251,9 +272,14 @@ export default function AdminProductForm() {
       }
     }
 
-    const variantList = ensureVariants(variants, slug).map((v, i) => {
-      const base = slug.toUpperCase().replace(/-/g, '') || 'QEL';
-      const sku = v.sku?.trim() || `${base}-${v.size}-${colorSkuCode(v.color)}-${i}`;
+    const rawVariants = ensureVariants(variants, slug);
+    const seenSkus = new Set();
+    const variantList = rawVariants.map((v, i) => {
+      let sku = isNew
+        ? buildVariantSku(slug, v.size, v.color)
+        : v.sku?.trim() || buildVariantSku(slug, v.size, v.color);
+      if (seenSkus.has(sku)) sku = `${sku}-${i + 1}`;
+      seenSkus.add(sku);
       return {
         sku,
         size: v.size,
